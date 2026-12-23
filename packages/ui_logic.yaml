@@ -1,0 +1,156 @@
+# Tryb transformacji osi dotyku (bity: 1 swap_xy, 2 mirror_x, 4 mirror_y) - ustawiany kreatorem na ekranie diagnostyki
+# (prawy biały przycisk GPIO4) i zapisywany w pamięci urządzenia. Domyślnie 0 = bez transformacji.
+globals:
+  - id: touch_mode_g
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+# Odświeżanie ekranu i wywołania usług Home Assistant.
+script:
+  # Zmiana danych z HA -> odśwież w tle, ale z limitem częstotliwości (ui::bg_refresh_delay):
+  # zmiany stanu urządzeń >= 15 s od ostatniego odświeżenia, odczyty czujników >= 3 min.
+  # mode: restart liczy ten sam bezwzględny termin od ostatniego odświeżenia (seria zdarzeń go nie odsuwa).
+  - id: request_refresh
+    mode: restart
+    then:
+      - delay: !lambda 'return ui::bg_refresh_delay();'
+      - component.update: epaper_display
+
+  # Natychmiastowe odświeżenie (nawigacja, dotyk).
+  - id: refresh_now
+    mode: restart
+    then:
+      - component.update: epaper_display
+
+  # Po 32 s bez potwierdzenia z HA pokaż komunikat w stopce.
+  - id: pending_timeout
+    mode: restart
+    then:
+      - delay: 32s
+      - if:
+          condition:
+            lambda: 'return ui::pending_active();'
+          then:
+            - component.update: epaper_display
+
+  - id: ha_cover_cmd          # cmd: 0=otwórz 1=zamknij 2=stop
+    parameters: {entity: string, cmd: int}
+    then:
+      - if:
+          condition: {lambda: 'return cmd == 0;'}
+          then:
+            - homeassistant.action:
+                action: cover.open_cover
+                data: {entity_id: !lambda 'return entity;'}
+      - if:
+          condition: {lambda: 'return cmd == 1;'}
+          then:
+            - homeassistant.action:
+                action: cover.close_cover
+                data: {entity_id: !lambda 'return entity;'}
+      - if:
+          condition: {lambda: 'return cmd == 2;'}
+          then:
+            - homeassistant.action:
+                action: cover.stop_cover
+                data: {entity_id: !lambda 'return entity;'}
+
+  - id: ha_vacuum_cmd        # cmd: 0=start/wznów (vacuum.start) 1=pauza (vacuum.pause) 2=do stacji (vacuum.return_to_base)
+    parameters: {entity: string, cmd: int}
+    then:
+      - if:
+          condition: {lambda: 'return cmd == 0;'}
+          then:
+            - homeassistant.action:
+                action: vacuum.start
+                data: {entity_id: !lambda 'return entity;'}
+      - if:
+          condition: {lambda: 'return cmd == 1;'}
+          then:
+            - homeassistant.action:
+                action: vacuum.pause
+                data: {entity_id: !lambda 'return entity;'}
+      - if:
+          condition: {lambda: 'return cmd == 2;'}
+          then:
+            - homeassistant.action:
+                action: vacuum.return_to_base
+                data: {entity_id: !lambda 'return entity;'}
+
+  - id: ha_toggle
+    parameters: {entity: string}
+    then:
+      - homeassistant.action:
+          action: homeassistant.toggle
+          data: {entity_id: !lambda 'return entity;'}
+
+  - id: ha_climate_temp
+    parameters: {entity: string, temp: float}
+    then:
+      - homeassistant.action:
+          action: climate.set_temperature
+          data:
+            entity_id: !lambda 'return entity;'
+            temperature: !lambda 'return to_string(temp);'
+
+  # Zmiana trybu pracy termostatu (hvac_mode: off / heat / heat_cool / auto) - tylko tryby zgłoszone przez encję (ui::wienia_modes()).
+  - id: ha_climate_mode
+    parameters: {entity: string, mode: string}
+    then:
+      - homeassistant.action:
+          action: climate.set_hvac_mode
+          data:
+            entity_id: !lambda 'return entity;'
+            hvac_mode: !lambda 'return mode;'
+
+  - id: ha_climate_power
+    parameters: {entity: string, power_on: bool}
+    then:
+      - if:
+          condition: {lambda: 'return power_on;'}
+          then:
+            - homeassistant.action:
+                action: climate.turn_on
+                data: {entity_id: !lambda 'return entity;'}
+          else:
+            - homeassistant.action:
+                action: climate.turn_off
+                data: {entity_id: !lambda 'return entity;'}
+
+interval:
+  # Diagnostyka pamięci (poziom INFO, co 10 min): wolny heap i PSRAM
+  - interval: 10min
+    then:
+      - lambda: |-
+          ESP_LOGI("mem", "free heap=%u B, min heap=%u B, free psram=%u B", (unsigned) ESP.getFreeHeap(),
+                   (unsigned) ESP.getMinFreeHeap(), (unsigned) ESP.getFreePsram());
+  # Zegar na ekranie HOME
+  - interval: ${clock_refresh}
+    then:
+      - if:
+          condition: {lambda: 'return ui::page == ui::P_HOME;'}
+          then:
+            - component.update: epaper_display
+  # Powrót na HOME po bezczynności
+  - interval: 20s
+    then:
+      - if:
+          condition: {lambda: 'return ui::idle_check();'}
+          then:
+            - component.update: epaper_display
+
+# Sezon basenu: własna encja select URZĄDZENIA (panel), nie zmienia konfiguracji HA.
+# Auto = maj-wrzesień (lato), Lato / Zima = ręczne wymuszenie. Wartość jest zapamiętywana w pamięci flash.
+select:
+  - platform: template
+    id: season_select
+    name: "Sezon basenu"
+    options: [Auto, Lato, Zima]
+    initial_option: Auto
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - lambda: ui::season_mode = i;
+      - script.execute: request_refresh

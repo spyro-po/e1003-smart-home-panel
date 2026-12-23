@@ -1,0 +1,185 @@
+# =============================================================================
+# Mapowanie encji Home Assistant -> panel E1003
+# =============================================================================
+# To jest JEDYNY plik, który edytujesz, żeby podmienić identyfikatory encji.
+# Po zmianie uruchom:   python3 tools/gen.py
+# (generuje packages/ha_entities.yaml, packages/fonts.yaml, src/*_gen.h)
+#
+# kind:
+#   cover    - roleta (state + atrybut current_position)
+#   climate  - klimatyzacja / termostat (state + current_temperature + temperature)
+#   state    - dowolna encja, używany jest tylko stan tekstowy (switch/light/media_player/text sensor)
+#   sensor   - czujnik liczbowy
+#   weather  - encja weather (state + atrybut temperature)
+#   airly    - czujnik liczbowy CAQI + atrybuty tekstowe level i advice (integracja Airly)
+#
+# Opcje dodatkowe: eps (próg zmiany wywołujący odświeżenie), hvac_modes: true (atrybut hvac_modes dla climate),
+#                  unit: true (atrybut unit_of_measurement jako tekst - panel pokazuje rzeczywistą jednostkę).
+#
+# status:
+#   confirmed  - ID odczytane (read-only) z rejestru encji HA i/lub istniejącego dashboardu
+#   check      - ID istnieje w HA, ale jego rola jest wnioskowana - sprawdź na urządzeniu
+#   unresolved - nie udało się potwierdzić encji; entity_id: null = brak subskrypcji, UI pokazuje „—”
+#
+# Nie wpisuj tu tokenów ani haseł. Zmiana tego pliku NIE modyfikuje Home Assistant.
+# =============================================================================
+entities:
+  # --- Rolety ---------------------------------------------------------------
+  cover_salon:      {entity_id: cover.salon_roleta_zig_new,        kind: cover, status: confirmed}
+  cover_kuchnia:    {entity_id: cover.shellyswitch25_kitchen, kind: cover, status: confirmed}
+  cover_sypialnia:  {entity_id: cover.shellyswitch25_bedroom, kind: cover, status: confirmed}
+  cover_bianka:     {entity_id: cover.roleta_bianka_zigbee,        kind: cover, status: confirmed}
+  cover_mila:       {entity_id: cover.roleta_mila_zigbee,          kind: cover, status: confirmed}
+  cover_lazienka:   {entity_id: cover.roleta_lazienka,             kind: cover, status: confirmed}
+
+  # --- Klimatyzacje / ogrzewanie -------------------------------------------
+  ac_salon:         {entity_id: climate.klima_salon,                              kind: climate, status: confirmed}
+  ac_bianka:        {entity_id: climate.midea_ac_workroom,                        kind: climate, status: confirmed}
+  ac_mila:          {entity_id: climate.midea_ac_workroom_2,                      kind: climate, status: confirmed}
+  heating:          {entity_id: climate.diyless_thermostat_1_central_heating,     kind: climate, status: confirmed}
+  dhw:              {entity_id: climate.diyless_thermostat_1_domestic_hot_water,  kind: climate, status: confirmed}
+
+  # --- Przełączniki / światła ----------------------------------------------
+  pompa:            {entity_id: switch.gniazdo_ogrod_socket_1,  kind: state, status: confirmed}
+  skimmer:          {entity_id: switch.gniazdo_ogrod_socket_2,  kind: state, status: confirmed}
+  wentylator:       {entity_id: switch.wentylator_zigbee,       kind: state, status: confirmed}
+  # UWAGA: rola switch.zawor wnioskowana z nazw automatyzacji (zawór wody) - zweryfikuj.
+  zawor_wody:       {entity_id: switch.zawor,                   kind: state, status: check}
+  light_salon:      {entity_id: light.yeelight_650_salon,       kind: state, status: confirmed}
+  light_spot_salon: {entity_id: light.spot_salon,               kind: state, status: check}
+  light_sypialnia:  {entity_id: light.yeelight_480_sypialnia,   kind: state, status: confirmed}
+  tv_salon:         {entity_id: media_player.philips,           kind: state, status: confirmed}
+
+  # --- Czujniki -------------------------------------------------------------
+  temp_taras:       {entity_id: sensor.taras_wifi_temp_temperatura,            kind: sensor, status: confirmed}
+  hum_taras:        {entity_id: sensor.taras_wifi_temp_wilgotnosc,             kind: sensor, status: check}
+  temp_salon:       {entity_id: sensor.temperatura_salon_temperature,          kind: sensor, status: check}
+  temp_sypialnia:   {entity_id: sensor.cgllc_dove_7eae_temperature,            kind: sensor, status: confirmed}
+  hum_sypialnia:    {entity_id: sensor.cgllc_dove_7eae_relative_humidity,      kind: sensor, status: confirmed}
+  temp_bianka:      {entity_id: sensor.miaomiaoce_t2_5372_temperature,         kind: sensor, status: check}
+  temp_mila:        {entity_id: sensor.mila_temp_zigbee_temperature,           kind: sensor, status: check}
+  temp_lazienka:    {entity_id: sensor.temp_lazienka_zigbee_temperature,       kind: sensor, status: confirmed}
+  hum_lazienka:     {entity_id: sensor.temp_lazienka_zigbee_humidity,          kind: sensor, status: check}
+  pm25_out:         {entity_id: sensor.zielona_39_pm2_5,                       kind: sensor, status: confirmed}
+  power_pralka:     {entity_id: sensor.pralka_local_power,                     kind: sensor, status: confirmed}
+  power_suszarka:   {entity_id: sensor.suszarka_local_power,                   kind: sensor, status: confirmed}
+  power_dom:        {entity_id: sensor.licznik_energii_power,                  kind: sensor, status: check}
+  status_pralka:    {entity_id: sensor.pralka_current_status,                  kind: state,  status: check}
+
+  # --- CO2 (ppm) ------------------------------------------------------------
+  # Sypialnia: IKEA ALPSTUGA przez Matter - potwierdzone w rejestrze (device_class carbon_dioxide, ppm).
+  co2_sypialnia:    {entity_id: sensor.alpstuga_air_quality_monitor_dwutlenek_wegla, kind: sensor, status: confirmed}
+  # Salon: czujnik Ubiquiti (UP-AirQuality 'Protect Air Quality') - potwierdzone przez użytkownika.
+  co2_salon:        {entity_id: sensor.protect_air_quality_dwutlenek_wegla, kind: sensor, status: confirmed}
+  # Bianka: ID podane przez użytkownika (ESPHome 't5-small', encja o nazwie 'CO2 Salon' - nazwa w HA myląca,
+  # ale to wybór użytkownika dla Bianki). Wcześniej wskazany sensor.co2_mh_z19_co2_value został zastąpiony.
+  co2_bianka:       {entity_id: sensor.t5_small_co2_salon, kind: sensor, status: confirmed}
+
+  # --- Wilgotność (pokoje bez CO2) -----------------------------------------
+  hum_salon:        {entity_id: sensor.temperatura_salon_humidity,        kind: sensor, status: check}
+  hum_bianka:       {entity_id: sensor.miaomiaoce_t2_5372_relative_humidity, kind: sensor, status: check}
+  hum_mila:         {entity_id: sensor.mila_temp_zigbee_humidity,         kind: sensor, status: check}
+
+  # --- Basen (Zigbee2MQTT, °C) - potwierdzone w rejestrze ------------------
+  temp_basen:       {entity_id: sensor.temp_basen_temperature, kind: sensor, status: confirmed}
+
+  # --- Pralka: LG ThinQ, device_class timestamp = DATA/GODZINA zakończenia (nie liczba minut) ---
+  pralka_remaining: {entity_id: sensor.pralka_remaining_time, kind: state, status: confirmed}
+
+  # --- Robot MOVA P50 Pro Ultra (integracja dreame_vacuum) -------------------------------------------------
+  # supported_features=31676 w rejestrze => START(8192) PAUSE(4) RETURN_HOME(16) STOP(8) FAN_SPEED(32) LOCATE(512) MAP(2048)...
+  # Brak bitu BATTERY(64): bateria jest osobną encją (poniżej), nie atrybutem vacuum.
+  vacuum:           {entity_id: vacuum.p50_pro_ultra,                       kind: vacuum, status: confirmed}
+  vac_battery:      {entity_id: sensor.p50_pro_ultra_battery_level,         kind: sensor, status: confirmed}
+  vac_charging:     {entity_id: binary_sensor.p50_pro_ultra_charging_state, kind: state,  status: confirmed}
+  # camera.p50_pro_ultra_map_1 ('Zapisana mapa 1'; bieżąca mapa to camera.p50_pro_ultra_map) - NIE używane
+  # na ePaper w tej iteracji.
+
+  # --- Wienia (iteracja 5) --------------------------------------------------
+  # ID potwierdzone w rejestrze encji HA (read-only): integracja Tuya.
+  # climate.termostat: ostatni znany stan 'heat_cool', atrybuty temperature/current_temperature/preset_mode.
+  # hvac_action oraz hvac_modes mogą nie być dostępne - UI sprawdza to w czasie pracy (patrz ui.h: wienia_*).
+  # hvac_modes: true -> panel subskrybuje atrybut hvac_modes i pokazuje tylko obsługiwane przyciski trybu.
+  temp_wienia:      {entity_id: sensor.wifi_temperature_and_humidity_sensor_temperatura, kind: sensor, status: confirmed}
+  wienia:           {entity_id: climate.termostat, kind: climate, hvac_modes: true, status: confirmed}
+
+  # --- Jakość powietrza Airly (integracja HA 'airly', lokalizacja Zielona 39) ----------------------------------
+  # ID potwierdzone w rejestrze encji HA (read-only). CAQI: jednostka 'CAQI', atrybuty level / advice / description.
+  # PM2.5 używa istniejącego klucza pm25_out (sensor.zielona_39_pm2_5).
+  air_caqi:         {entity_id: sensor.zielona_39_wspolny_indeks_jakosci_powietrza, kind: airly, eps: 0.1, status: confirmed}
+  air_pm1:          {entity_id: sensor.zielona_39_pm1,          kind: sensor, eps: 1.0, status: confirmed}
+  air_pm10:         {entity_id: sensor.zielona_39_pm10,         kind: sensor, eps: 1.0, status: confirmed}
+  air_temp:         {entity_id: sensor.zielona_39_temperatura,  kind: sensor, eps: 0.5, status: confirmed}
+  air_hum:          {entity_id: sensor.zielona_39_wilgotnosc,   kind: sensor, eps: 2.0, status: confirmed}
+  air_press:        {entity_id: sensor.zielona_39_cisnienie,    kind: sensor, eps: 2.0, status: confirmed}
+
+  # --- Energia miesięczna (utility_meter) ----------------------------------------------------------------------
+  # Jednostka odczytywana z atrybutu unit_of_measurement (unit: true); panel NIE przelicza jednostek.
+  # Ostatni znany stan w HA: device_class energy, unit kWh, state_class total_increasing.
+  energy_month:     {entity_id: sensor.licznik_energii_miesiac, kind: sensor, unit: true, eps: 1.0, status: confirmed}
+
+  # --- Pogoda ---------------------------------------------------------------
+  weather:          {entity_id: weather.openweathermap, kind: weather, status: check}
+
+# Ikony Material Design Icons (Pictogrammers, nazwy bez prefiksu mdi-).
+# Generator sprawdza, czy każda nazwa istnieje w assets/mdi/materialdesignicons.css.
+icons:
+  - weather-sunny
+  - weather-night
+  - weather-cloudy
+  - weather-partly-cloudy
+  - weather-fog
+  - weather-hail
+  - weather-lightning
+  - weather-lightning-rainy
+  - weather-pouring
+  - weather-rainy
+  - weather-snowy
+  - weather-snowy-rainy
+  - weather-windy
+  - alert-circle-outline
+  - help-circle-outline
+  - window-shutter
+  - window-shutter-open
+  - air-conditioner
+  - lightbulb
+  - lightbulb-outline
+  - fan
+  - thermometer
+  - water-percent
+  - radiator
+  - water-boiler
+  - washing-machine
+  - tumble-dryer
+  - pool
+  - waves
+  - flower
+  - sofa
+  - bed
+  - teddy-bear
+  - shower
+  - home
+  - arrow-left
+  - arrow-up
+  - arrow-down
+  - stop
+  - plus
+  - minus
+  - television
+  - power
+  - wifi-off
+  - flash
+  - valve
+  - battery
+  - battery-outline
+  - blinds
+  - home-lightning-bolt
+  - weather-dust
+  - check
+  - close
+  - thermometer-water
+  - robot-vacuum
+  - play
+  - pause
+  - home-import-outline
+  - alert

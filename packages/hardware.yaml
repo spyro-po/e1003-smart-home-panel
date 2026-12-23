@@ -1,0 +1,127 @@
+# Sprzęt reTerminal E1003. Piny potwierdzone w dokumentacji Seeed
+# (wiki.seeedstudio.com/reterminal_e10xx_with_esphome[_advanced]) oraz w źródłach
+# komponentu it8951 (model seeed-reterminal-e1003: CS10, BUSY13, RST12, enable 21/11).
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB   # układ ma 32 MB; 16 MB wystarcza i nie wymaga opcji eksperymentalnych
+  framework:
+    type: arduino
+
+psram:
+  mode: octal
+
+spi:
+  id: epaper_spi_bus
+  clk_pin: GPIO7
+  mosi_pin: GPIO9
+  miso_pin: GPIO8
+
+i2c:
+  scl: GPIO20
+  sda: GPIO19
+
+display:
+  - platform: it8951
+    id: epaper_display
+    spi_id: epaper_spi_bus
+    model: seeed-reterminal-e1003
+    update_interval: never        # odświeżanie wyłącznie z skryptów (patrz ui_logic.yaml)
+    full_update_every: 30         # w trybie grayscale każde odświeżenie to pełny GC16 (patrz README, audyt) - parametr bez efektu
+    grayscale: true
+    update_mode: GC16
+    transform:
+      mirror_x: true
+      mirror_y: false
+    lambda: |-
+      ui::Fonts F{id(f_clock), id(f_xl), id(f_l), id(f_m), id(f_s), id(f_xs), id(f_ic_l), id(f_ic_m), id(f_ic_s), id(f_temp)};
+      float bv = id(batt_v).state;
+      int bp = (std::isnan(bv) || bv < 2.5f) ? -1 : (int) id(batt_pct).state;
+      ui::wifi_ok = wifi::global_wifi_component->is_connected();
+      ui::draw(it, F, id(ha_time).now(), bp);
+
+touchscreen:
+  - platform: gt911
+    id: e1003_touch
+    display: epaper_display
+    interrupt_pin: GPIO2
+    reset_pin: GPIO48
+    # Brak transformacji sprzętowej: osie (swap_xy / mirror_x / mirror_y) ustawia kreator kalibracji
+    # na ekranie diagnostyki (ui::touch_mode, zapisywany w pamięci). Surowe współrzędne GT911 są
+    # normalizowane przez ESPHome do rozmiaru ekranu 1872 x 1404.
+    on_touch:
+      - logger.log:
+          level: DEBUG
+          format: "Touch: x=%d, y=%d"
+          args: ["touch.x", "touch.y"]
+      - lambda: |-
+          ui::Act a = ui::touch(touch.x, touch.y);
+          switch (a.kind) {
+            case ui::A_COVER_CMD:     id(ha_cover_cmd).execute(ui::ENT_ID[a.ent], a.arg); break;
+            case ui::A_TOGGLE:        id(ha_toggle).execute(ui::ENT_ID[a.ent]); break;
+            case ui::A_CLIMATE_TEMP:  id(ha_climate_temp).execute(ui::ENT_ID[a.ent], a.val); break;
+            case ui::A_CLIMATE_POWER: id(ha_climate_power).execute(ui::ENT_ID[a.ent], a.arg != 0); break;
+            case ui::A_CLIMATE_MODE:  id(ha_climate_mode).execute(ui::ENT_ID[a.ent], a.mode); break;
+            case ui::A_VAC_CMD:       id(ha_vacuum_cmd).execute(ui::ENT_ID[a.ent], a.arg); break;
+            default: break;
+          }
+          if (ui::touch_mode_dirty) { id(touch_mode_g) = ui::touch_mode; ui::touch_mode_dirty = false; }
+          if (a.kind != ui::A_NONE) {
+            id(refresh_now).execute();
+            if (ui::pending_active()) id(pending_timeout).execute();
+          }
+
+# Przyciski fizyczne (GPIO3 zielony, GPIO5 lewy biały) - piny wg Seeed
+binary_sensor:
+  - platform: gpio
+    id: btn_green
+    pin: {number: GPIO3, mode: INPUT_PULLUP, inverted: true}
+    on_press:
+      - lambda: |-
+          ui::page = ui::P_HOME; ui::back_page = ui::P_HOME; ui::last_touch_ms = millis();
+      - script.execute: refresh_now
+  - platform: gpio   # prawy biały: diagnostyka dotyku (wł./wył.)
+    id: btn_right
+    pin: {number: GPIO4, mode: INPUT_PULLUP, inverted: true}
+    on_press:
+      - lambda: |-
+          ui::page = (ui::page == ui::P_DIAG) ? ui::P_HOME : ui::P_DIAG;
+          ui::back_page = ui::P_HOME; ui::diag_x = -1; ui::diag_rx = -1; ui::cal_stage = 0; ui::last_touch_ms = millis();
+      - script.execute: refresh_now
+  - platform: gpio
+    id: btn_left
+    pin: {number: GPIO5, mode: INPUT_PULLUP, inverted: true}
+    on_press:
+      - lambda: |-
+          if (ui::page == ui::P_DIAG) {   // na ekranie diagnostyki: ręczna zmiana trybu osi (0-7) + restart kalibracji
+            ui::touch_mode = (ui::touch_mode + 1) % 8;
+            id(touch_mode_g) = ui::touch_mode;
+            ui::cal_stage = 0; ui::diag_x = -1; ui::diag_rx = -1; ui::last_touch_ms = millis();
+          }
+      - script.execute: refresh_now
+
+# Bateria: ADC GPIO1, enable GPIO40 (do potwierdzenia na sprzęcie - patrz README)
+switch:
+  - platform: gpio
+    id: batt_enable
+    pin: GPIO40
+    internal: true
+    restore_mode: ALWAYS_ON
+
+sensor:
+  - platform: adc
+    id: batt_v
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: 10min
+    internal: true
+    filters:
+      - multiply: 2.0
+  - platform: template
+    id: batt_pct
+    internal: true
+    update_interval: 10min
+    lambda: |-
+      float v = id(batt_v).state;
+      if (std::isnan(v)) return NAN;
+      float p = (v - 3.27f) / (4.15f - 3.27f) * 100.0f;
+      return p < 0 ? 0 : (p > 100 ? 100 : p);
